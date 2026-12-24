@@ -5,7 +5,13 @@
 # tant que le cycle n'est pas dû (`alis cycle-status`). Le jour du cycle :
 #
 #   preflight → decide → validate → implement → communication
-#             → sdd-prepare → site → release → verify → close
+#             → sdd-prepare → timonier-check → timonier → site
+#             → release → verify → timonier-publish → close
+#
+# Actifs maintenus : la doctrine AIAD (corpus Drive → published/), SDD Mode
+# (paquet npm aiad-sdd, dépôt public sdd-mode), le site www.aiad.ovh (généré
+# depuis sdd-mode/site-src) et Timonier (dépôt privé, non publié sur npm).
+# Les étapes Timonier ne bloquent jamais la publication de la méthode.
 #
 # Chaque étape pose un marqueur `state/runs/<cycle>/<étape>.done` : après un
 # échec, l'exécution suivante reprend à l'étape en échec (3 tentatives, puis
@@ -26,6 +32,9 @@
 #
 # Accord du Gardien (2026-11-11) : GO automatique si score > 14/20, mise à jour
 # automatique du site aiad.ovh et publication automatique d'aiad-sdd sur npm.
+# Demande du Gardien (2026-12-24) : Timonier rejoint les actifs maintenus par le
+# cycle. ALIS_TIMONIER_PUBLISH règle la livraison de ses commits : `main` (défaut,
+# push sur la branche main du dépôt privé), `pr` (branche + pull request), `none`.
 
 set -uo pipefail
 
@@ -37,6 +46,10 @@ SDD="$REPO/work/sdd-mode"
 SDD_SLUG="everssteeve/sdd-mode"
 SDD_REMOTE="https://github.com/$SDD_SLUG.git"
 NPM_PACKAGE="aiad-sdd"
+TIMONIER="$REPO/work/timonier"
+TIMONIER_SLUG="everssteeve/timonier"
+TIMONIER_REMOTE="https://github.com/$TIMONIER_SLUG.git"
+TIMONIER_PUBLISH="${ALIS_TIMONIER_PUBLISH:-main}"
 CLAUDE="${ALIS_CLAUDE:-/Users/steeve/.local/bin/claude}"
 LOG="$REPO/logs/cycle.log"
 MAX_ATTEMPTS=3
@@ -68,6 +81,7 @@ ALLOW_COMMON="Read,Edit,Write,Glob,Grep,WebFetch,WebSearch,Skill,Bash(ls:*),Bash
 ALLOW_IMPLEMENT="$ALLOW_COMMON,Bash(python3 infrastructure/publish/convert.py:*),Bash(python infrastructure/publish/convert.py:*),Bash(python3 -m json.tool:*),Bash(pandoc:*)"
 ALLOW_COMMUNICATION="$ALLOW_COMMON"
 ALLOW_SITE="$ALLOW_COMMON,Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git add:*),Bash(git commit:*),Bash(git restore:*),Bash(npm run:*),Bash(npm test:*),Bash(node:*),Bash(npx pa11y-ci:*),Bash(gh issue list:*),Bash(gh issue create:*)"
+ALLOW_TIMONIER="$ALLOW_COMMON,Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(git show:*),Bash(git add:*),Bash(git commit:*),Bash(git restore:*),Bash(npm run:*),Bash(npm test:*),Bash(node:*),Bash(TIMONIER_AIAD_BIN=*),Bash(gh issue list:*),Bash(gh issue create:*),Bash(gh issue view:*)"
 
 FORCE=0; DRY_RUN=0; STATUS_ONLY=0
 for arg in "$@"; do
@@ -114,7 +128,7 @@ CYCLE_MONTH="$(python3 -c 'import sys,datetime as d
 m=["janvier","février","mars","avril","mai","juin","juillet","août","septembre","octobre","novembre","décembre"]
 x=d.date.fromisoformat(sys.argv[1]); print(f"{m[x.month-1]} {x.year}")' "$CYCLE")"
 
-STEPS=(preflight decide validate implement communication sdd-prepare site release verify close)
+STEPS=(preflight decide validate implement communication sdd-prepare timonier-check timonier site release verify timonier-publish close)
 
 if [ "$STATUS_ONLY" = 1 ]; then
   echo "$STATUS"
@@ -260,6 +274,9 @@ step_preflight() {
   with_timeout 60 git ls-remote --exit-code "$SDD_REMOTE" main >/dev/null 2>&1 \
     || { log "  dépôt sdd-mode injoignable"; return 1; }
   with_timeout 60 npm view "$NPM_PACKAGE" version >/dev/null 2>&1 || { log "  registre npm injoignable"; return 1; }
+  # Timonier ne bloque pas le cycle : un dépôt injoignable est signalé, ses étapes passeront en avertissement.
+  with_timeout 60 git ls-remote --exit-code "$TIMONIER_REMOTE" main >/dev/null 2>&1 \
+    || log "  ⚠ dépôt timonier injoignable (non bloquant)"
 }
 
 step_decide() {
@@ -310,22 +327,151 @@ step_sdd_prepare() {
   node scripts/sync-doctrine.js --source "$DOCTRINE_SOURCE" >> "$LOG" 2>&1 || { log "  sync-doctrine en échec"; return 1; }
 }
 
+INTERNAL_REFS='HYP-[0-9]{4}-|SIG-[0-9]{4}-|06_AGENTS/alis|\bALIS\b'
+
+has_internal_refs() { # has_internal_refs <plage git> → 0 si une ligne ajoutée cite un élément interne
+  git diff "$1" | grep -E '^\+' | grep -E -q "$INTERNAL_REFS"
+}
+
+clean_emit_side_effects() {
+  # `emit-rules` crée des fichiers de configuration Kilo / OpenCode que le dépôt
+  # ne suit pas : on les retire s'ils ne sont pas suivis.
+  local p
+  for p in .kilo .opencode kilo.jsonc opencode.jsonc; do
+    [ -e "$p" ] || continue
+    git ls-files --error-unmatch "$p" >/dev/null 2>&1 || rm -rf "$p"
+  done
+}
+
+# ─── Timonier (non bloquant pour la méthode) ────────────────────────────────
+
+timonier_smoke() { # timonier_smoke <aiad-sdd.js> <fichier json> → 0 si tests, init et statut passent
+  # Essai réel : tests du dépôt et `timonier init|status|doctor` dans un projet
+  # neuf, contre le CLI aiad-sdd donné. Le doctor est informatif (OpenCode).
+  local aiad_bin="$1" out="$2" tmp init_rc status_rc test_rc
+  tmp="$(mktemp -d "${TMPDIR:-/tmp}/alis-timonier.XXXXXX")" || return 1
+  (cd "$tmp" && git init -q .) || return 1
+  (cd "$tmp" && TIMONIER_AIAD_BIN="$aiad_bin" node "$TIMONIER/bin/timonier.js" init) > "$tmp.init.log" 2>&1; init_rc=$?
+  (cd "$tmp" && TIMONIER_AIAD_BIN="$aiad_bin" node "$TIMONIER/bin/timonier.js" status --json) > "$tmp.status.json" 2>&1; status_rc=$?
+  (cd "$tmp" && TIMONIER_AIAD_BIN="$aiad_bin" node "$TIMONIER/bin/timonier.js" doctor --json) > "$tmp.doctor.json" 2>&1
+  (cd "$TIMONIER" && TIMONIER_AIAD_BIN="$aiad_bin" npm test) > "$tmp.test.log" 2>&1; test_rc=$?
+  python3 "$REPO/bin/alis-timonier-check.py" "$out" "$tmp" "$init_rc" "$status_rc" "$test_rc" \
+    "$(node "$aiad_bin" --version 2>/dev/null | tail -1)" "$(opencode --version 2>/dev/null | tail -1)"
+  rm -rf "$tmp" "$tmp".*
+  [ "$init_rc" = 0 ] && [ "$status_rc" = 0 ] && [ "$test_rc" = 0 ]
+}
+
+step_timonier_check() {
+  # Clone dédié (jamais le clone de travail), remis à l'état publié, puis essai réel.
+  if [ ! -d "$TIMONIER/.git" ]; then
+    mkdir -p "$(dirname "$TIMONIER")"
+    if ! git clone --quiet "$TIMONIER_REMOTE" "$TIMONIER" >> "$LOG" 2>&1; then
+      log "  ⚠ clone timonier impossible (non bloquant)"
+      echo '{"skipped": "clone"}' > "$RUN/timonier-check.json"; return 0
+    fi
+  fi
+  if ! (
+    cd "$TIMONIER" || exit 1
+    git fetch --quiet origin >> "$LOG" 2>&1 || exit 1
+    git checkout --quiet main >> "$LOG" 2>&1 || exit 1
+    git reset --quiet --hard origin/main >> "$LOG" 2>&1 || exit 1
+    git clean -fdq >> "$LOG" 2>&1
+  ); then
+    log "  ⚠ dépôt timonier non préparé (non bloquant)"
+    echo '{"skipped": "prepare"}' > "$RUN/timonier-check.json"; return 0
+  fi
+  if timonier_smoke "$SDD/bin/aiad-sdd.js" "$RUN/timonier-check.json"; then
+    log "  timonier : tests et essai réel verts contre le aiad-sdd du cycle"
+  else
+    log "  ⚠ timonier : écart de compatibilité (voir $RUN/timonier-check.json), transmis à l'agent"
+  fi
+  return 0
+}
+
+step_timonier() {
+  [ -d "$TIMONIER/.git" ] || { log "  ⚠ pas de clone timonier : étape sautée"; return 0; }
+  export TIMONIER_REPO="$TIMONIER" SDD_REPO="$SDD" DOCTRINE_SOURCE IMPLEMENT_RESULT="$RUN/implement.json" \
+         TIMONIER_CHECK="$RUN/timonier-check.json" RESULT_FILE="$RUN/timonier.json"
+  export FRAMEWORK_VERSION PREVIOUS_FRAMEWORK_VERSION
+  FRAMEWORK_VERSION="$(json_get "$RUN/implement.json" 'd["framework_version"]')"
+  PREVIOUS_FRAMEWORK_VERSION="$(json_get "$RUN/implement.json" 'd["previous_framework_version"]')"
+  rm -f "$RESULT_FILE"
+  run_writer "$TIMONIER" "$REPO/routines/routine-timonier.md" "$REPO/logs/cycle-timonier.log" "$ALLOW_TIMONIER"
+  if ! check_result "$RESULT_FILE"; then
+    log "  ⚠ maintenance timonier en échec (non bloquant) : ses commits locaux ne seront pas livrés"
+  fi
+  return 0
+}
+
+step_timonier_publish() {
+  [ -d "$TIMONIER/.git" ] || { log "  pas de clone timonier : rien à livrer"; echo "none" > "$RUN/timonier-delivery"; return 0; }
+  cd "$TIMONIER" || return 0
+  local ahead st held=""
+  ahead="$(git rev-list --count origin/main..HEAD 2>/dev/null || echo 0)"
+  if [ "$ahead" = 0 ]; then
+    log "  timonier : aucun changement pour ce cycle"; echo "none" > "$RUN/timonier-delivery"; return 0
+  fi
+  st="$(json_get "$RUN/timonier.json" 'd.get("status")' 2>/dev/null || echo absent)"
+  if [ "$st" != "ok" ]; then
+    held="routine timonier : $st"
+  elif [ -n "$(git status --porcelain)" ]; then
+    held="arbre timonier non propre"
+  elif has_internal_refs origin/main..HEAD; then
+    held="référence interne détectée (ALIS / HYP- / SIG-)"
+  elif ! { npm run --silent lint >> "$LOG" 2>&1 && timonier_smoke "$SDD/bin/aiad-sdd.js" "$RUN/timonier-final.json"; }; then
+    # Contrôle final contre le aiad-sdd qui vient d'être publié.
+    held="contrôle final en échec (voir $RUN/timonier-final.json)"
+  fi
+  if [ -n "$held" ]; then
+    log "  ⚠ timonier : $ahead commit(s) non livrés — $held"
+    echo "retenu : $held" > "$RUN/timonier-delivery"; return 0
+  fi
+  case "$TIMONIER_PUBLISH" in
+    main)
+      git push --quiet origin main >> "$LOG" 2>&1 || { log "  push timonier refusé"; return 1; }
+      log "  timonier : main poussé ($ahead commit(s), $(git rev-parse --short HEAD))"
+      echo "poussé sur main ($(git rev-parse --short HEAD))" > "$RUN/timonier-delivery" ;;
+    pr)
+      local branch="cycle/$CYCLE"
+      git push --quiet --force origin "HEAD:refs/heads/$branch" >> "$LOG" 2>&1 || { log "  push de la branche timonier refusé"; return 1; }
+      if ! gh pr view "$branch" --repo "$TIMONIER_SLUG" >/dev/null 2>&1; then
+        gh pr create --repo "$TIMONIER_SLUG" --base main --head "$branch" \
+          --title "docs: align Timonier on AIAD doctrine $(json_get "$RUN/implement.json" 'd["framework_version"]')" \
+          --body "$(json_get "$RUN/timonier.json" 'd.get("summary","")')" >> "$LOG" 2>&1 \
+          || { log "  pull request timonier non créée"; return 1; }
+      fi
+      log "  timonier : pull request ouverte depuis $branch"
+      echo "pull request depuis $branch" > "$RUN/timonier-delivery" ;;
+    *)
+      log "  timonier : livraison désactivée (ALIS_TIMONIER_PUBLISH=$TIMONIER_PUBLISH), $ahead commit(s) restent dans $TIMONIER"
+      echo "retenu : livraison désactivée" > "$RUN/timonier-delivery" ;;
+  esac
+}
+
+step_sdd_prepare_soft() {
+  step_sdd_prepare || log "  ⚠ clone sdd-mode non préparé (non bloquant sans GO)"
+  return 0
+}
+
 step_site() {
   cd "$SDD" || return 1
-  export SDD_REPO="$SDD" DOCTRINE_SOURCE IMPLEMENT_RESULT="$RUN/implement.json" RESULT_FILE="$RUN/site.json"
+  export SDD_REPO="$SDD" DOCTRINE_SOURCE IMPLEMENT_RESULT="$RUN/implement.json" RESULT_FILE="$RUN/site.json" TIMONIER_RESULT="$RUN/timonier.json"
   export FRAMEWORK_VERSION PREVIOUS_FRAMEWORK_VERSION
   FRAMEWORK_VERSION="$(json_get "$RUN/implement.json" 'd["framework_version"]')"
   PREVIOUS_FRAMEWORK_VERSION="$(json_get "$RUN/implement.json" 'd["previous_framework_version"]')"
   rm -f "$RESULT_FILE"
   run_writer "$SDD" "$REPO/routines/routine-site.md" "$REPO/logs/cycle-site.log" "$ALLOW_SITE"
   check_result "$RESULT_FILE" || return 1
+  clean_emit_side_effects
   [ -z "$(git status --porcelain)" ] || { log "  arbre de travail non propre après la routine site"; return 1; }
   [ "$(git rev-parse --abbrev-ref HEAD)" = "main" ] || { log "  la routine a quitté la branche main"; return 1; }
   [ "$(git rev-list --count origin/main..HEAD)" -gt 0 ] || { log "  aucun commit produit"; return 1; }
   # Garde-fou : rien d'interne ne doit partir dans le dépôt public.
-  if git diff origin/main..HEAD | grep -E '^\+' | grep -E -q 'HYP-[0-9]{4}-|SIG-[0-9]{4}-|06_AGENTS/alis|\bALIS\b'; then
+  if has_internal_refs origin/main..HEAD; then
     log "  référence interne détectée dans les commits (ALIS / HYP- / SIG-)"; return 1
   fi
+  # Le site est généré depuis site-src/ : site/ doit être exactement ce que la génération produit.
+  node scripts/build-site.js --check >> "$LOG" 2>&1 || { log "  site/ ne correspond pas à site-src/ (build-site --check)"; return 1; }
 }
 
 pa11y_gate() {
@@ -361,12 +507,17 @@ step_release() {
   fi
   version="$(node -p "require('./package.json').version")"
 
-  # release.js ne committe que package.json / CHANGELOG / DOCUMENTATION : les zones
-  # de version du site et les règles émises suivent la version, on les rattache
-  # au commit de release pour que les gates CI passent.
+  # release.js ne committe que package.json / CHANGELOG / DOCUMENTATION : le verrou
+  # npm, le manifeste du plugin Claude Code, les zones de version, le site généré
+  # et les règles émises suivent la version ; on les rattache au commit de release
+  # pour que les gates CI passent.
+  npm version "$version" --no-git-tag-version --allow-same-version >> "$LOG" 2>&1 || return 1
+  node -e 'const fs=require("fs"),p=".claude-plugin/plugin.json";if(fs.existsSync(p)){const j=JSON.parse(fs.readFileSync(p,"utf8"));j.version=process.argv[1];fs.writeFileSync(p,JSON.stringify(j,null,2)+"\n")}' "$version" >> "$LOG" 2>&1 || return 1
   node bin/aiad-sdd.js version-sync >> "$LOG" 2>&1 || return 1
   node bin/aiad-sdd.js emit-rules >> "$LOG" 2>&1 || return 1
   node bin/aiad-sdd.js docs >> "$LOG" 2>&1 || return 1
+  node scripts/build-site.js >> "$LOG" 2>&1 || { log "  génération du site en échec"; return 1; }
+  clean_emit_side_effects
   if [ -n "$(git status --porcelain)" ]; then
     git add -u >> "$LOG" 2>&1 || return 1
     git commit --quiet --amend --no-edit >> "$LOG" 2>&1 || return 1
@@ -379,6 +530,8 @@ step_release() {
   node bin/aiad-sdd.js emit-rules --check >> "$LOG" 2>&1 || { log "  gate emit-rules"; return 1; }
   node bin/aiad-sdd.js docs --check >> "$LOG" 2>&1 || { log "  gate docs"; return 1; }
   node scripts/check-doctrine.js >> "$LOG" 2>&1 || { log "  gate doctrine"; return 1; }
+  node scripts/build-site.js --check >> "$LOG" 2>&1 || { log "  gate site (build-site --check)"; return 1; }
+  node scripts/check-page-budgets.js >> "$LOG" 2>&1 || { log "  gate budgets de page (RGESN)"; return 1; }
   npm run --silent lint >> "$LOG" 2>&1 || { log "  gate lint"; return 1; }
   npm run --silent lint:deps >> "$LOG" 2>&1 || { log "  gate lint:deps"; return 1; }
   npm run --silent lint:size >> "$LOG" 2>&1 || { log "  gate lint:size"; return 1; }
@@ -476,6 +629,10 @@ run_step validate step_validate
 
 if [ "$(cat "$RUN/go_count")" = "0" ]; then
   log "Aucun GO ce cycle — clôture sans publication"
+  # Sans GO, on vérifie quand même que Timonier fonctionne avec le aiad-sdd publié
+  # (écarts notés au rapport, rien n'est modifié ni poussé). Non bloquant.
+  run_step sdd-prepare step_sdd_prepare_soft
+  run_step timonier-check step_timonier_check
   run_step close close_without_go
   exit 0
 fi
@@ -483,9 +640,12 @@ fi
 run_step implement step_implement
 run_step communication step_communication
 run_step sdd-prepare step_sdd_prepare
+run_step timonier-check step_timonier_check
+run_step timonier step_timonier
 run_step site step_site
 run_step release step_release
 run_step verify step_verify
+run_step timonier-publish step_timonier_publish
 run_step close step_close
 
 log "═══ Cycle $CYCLE terminé ═══"

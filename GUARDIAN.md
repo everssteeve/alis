@@ -1,13 +1,22 @@
 # ALIS — Guide Opérationnel du Gardien
 
 *Ce qui est automatisé, ce qui te reste, et quoi faire quand quelque chose bloque.*
-*Mis à jour le 11 novembre 2026 : cycle entièrement automatisé, cadence fixe de 28 jours.*
+*Mis à jour le 24 décembre 2026 : cycle adapté à SDD Mode 2.0 (site généré), Timonier ajouté aux actifs maintenus.*
 
 ---
 
 ## Vue d'ensemble
 
 Depuis le 11 novembre 2026, le cycle tourne sans toi de bout en bout. Tu as fixé la règle ; l'outillage l'applique.
+
+**Actifs maintenus à chaque cycle** (depuis le 24 décembre 2026) :
+
+| Actif | Où | Ce que le cycle fait |
+|-------|----|----------------------|
+| Méthode AIAD (doctrine) | corpus Drive → `published/` | implémente les GO, publie la doctrine |
+| SDD Mode (`aiad-sdd`) | dépôt public `sdd-mode`, npm | synchronise la doctrine livrée, publie une version mineure |
+| Site www.aiad.ovh | `sdd-mode/site-src/` → `site/` généré | aligne la doc de la méthode, de SDD Mode et de Timonier (FR + EN) |
+| Timonier | dépôt privé `timonier` (non publié sur npm) | essai réel contre le nouveau `aiad-sdd`, alignement des textes, issues pour les écarts de code, livraison des commits |
 
 ```
 AUTOMATIQUE                                     TOI (facultatif)
@@ -20,11 +29,13 @@ Jour du cycle     décision (règle > 14/20)       (decisions/OVERRIDES-<cycle>.
                   publication de la doctrine
                   brouillons de communication   → publier LinkedIn / Discord / X
                   site aiad.ovh mis à jour
+                  Timonier vérifié et aligné
                   aiad-sdd publié sur npm
+                  commits Timonier livrés
                   rapport de cycle + notification
 ```
 
-Le cycle revient **tous les 28 jours**, à partir du cycle du 11 novembre 2026 : 9 décembre 2026, 6 janvier 2027, 3 février 2027…
+Le cycle revient **tous les 28 jours**. Après la pause du chantier 2.0 (cycle du 15 décembre 2026 non exécuté, agent quotidien réactivé le 24 décembre 2026), il est recalé sur le **12 janvier 2027**, puis 9 février, 9 mars 2027… Ce cycle rattrape tout le stock d'hypothèses en attente.
 
 ---
 
@@ -88,9 +99,12 @@ Le passage quotidien d'`alis-cycle` sert de rattrapage : si le Mac était étein
 | `implement` | agent borné | Rédige les GO dans le corpus, vérifie les sources, publie la doctrine (`published/`) |
 | `communication` | agent borné | Brouillons release notes / LinkedIn / Discord / X (non bloquant) |
 | `sdd-prepare` | script | Clone propre de `sdd-mode`, `npm ci`, `sync-doctrine` depuis `published/md` |
-| `site` | agent borné | Aligne `site/` (FR + EN) et les templates, committe en local |
-| `release` | script | `release.js minor`, mêmes gates que la CI, puis **push de `main` et du tag** |
+| `timonier-check` | script, non bloquant | Clone propre de `timonier`, tests + `timonier init/status/doctor` dans un projet neuf, contre le `aiad-sdd` du cycle → `timonier-check.json` |
+| `timonier` | agent borné, non bloquant | Aligne les textes de Timonier sur la doctrine, ouvre une issue `timonier` pour chaque écart de code (jamais de code improvisé), committe en local |
+| `site` | agent borné | Édite `site-src/` (jamais `site/`), régénère le site, aligne la doc méthode / SDD Mode / Timonier (FR + EN), committe en local ; gate `build-site --check` |
+| `release` | script | `release.js minor`, verrou npm, `plugin.json`, version-sync, emit-rules, docs, régénération du site ; mêmes gates que la CI (dont `build-site --check` et budgets de page), puis **push de `main` et du tag** |
 | `verify` | script | Attend les workflows `Release` et `site-deploy`, contrôle npm et le site |
+| `timonier-publish` | script | Contrôle final de Timonier contre le `aiad-sdd` publié, puis livraison selon `ALIS_TIMONIER_PUBLISH` (défaut `main`) ; en cas de doute, les commits sont retenus et signalés au rapport |
 | `close` | script | Rapport `releases/CYCLE-REPORT-<cycle>.md`, planifie le cycle suivant |
 
 **Séparation des pouvoirs.** Les agents de rédaction tournent avec une liste blanche d'outils : ils éditent des fichiers et committent en local, mais `git push`, `git tag`, `npm publish` et `gh release` leur sont refusés. Seul le script publie, après les contrôles. Un agent en échec écrit `"status": "failed"` et rien n'est publié.
@@ -109,6 +123,7 @@ Le passage quotidien d'`alis-cycle` sert de rattrapage : si le Mac était étein
   2. **Accès Google Drive pour « ALIS »** : accordé une fois (boîte de dialogue macOS, ou Réglages Système → Confidentialité et sécurité → Fichiers et dossiers → ALIS). À redonner si `launcher/build.sh` est relancé.
   3. **Session Claude valide** : une connexion `claude auth login` expire. Pour des jobs sans surveillance, préfère `claude setup-token` (jeton longue durée). `alis-cycle` te prévient dans la semaine qui précède si la session expire avant le cycle. Le jeton se range dans `~/.config/alis/claude-token` (mode 600, hors dépôt) : les quatre jobs le lisent s'il commence par `sk-ant-oat`, et l'ignorent sinon.
 - Le secret GitHub **`NPM_TOKEN`** du dépôt `sdd-mode` doit rester valide (publication npm par `release.yml`).
+- **Timonier** : `gh` doit pouvoir lire et pousser le dépôt privé `everssteeve/timonier`. La livraison se règle dans `.env` par `ALIS_TIMONIER_PUBLISH` : `main` (push direct, défaut), `pr` (branche `cycle/<date>` + pull request à fusionner toi-même), `none` (les commits restent dans `work/timonier`). Timonier ne bloque jamais la publication de la méthode : un écart est noté au rapport et en issue.
 
 ---
 
@@ -122,7 +137,7 @@ bin/alis-cycle --dry-run     # décisions que la règle prendrait, sans rien éc
 uv run alis status           # signaux et hypothèses en stock
 
 tail -f logs/cycle.log       # journal du cycle (étapes, gates, publication)
-tail -f logs/cycle-implement.log logs/cycle-site.log   # journaux des agents de rédaction
+tail -f logs/cycle-implement.log logs/cycle-timonier.log logs/cycle-site.log   # journaux des agents de rédaction
 ```
 
 ### Lancer ou relancer le cycle à la main
@@ -177,7 +192,8 @@ Cas particuliers :
 | Fichier | Rôle |
 |---------|------|
 | `bin/alis-cycle` | Orchestrateur du cycle |
-| `routines/routine-implement.md`, `routine-site.md`, `routine-release.md` | Consignes des agents de rédaction |
+| `routines/routine-implement.md`, `routine-timonier.md`, `routine-site.md`, `routine-release.md` | Consignes des agents de rédaction |
+| `bin/alis-timonier-check.py` | Rassemble l'essai réel de Timonier en JSON |
 | `routines/routine-collect.md`, `routine-score.md`, `routine-briefing.md` | Consignes des agents hebdomadaires |
 | `src/alis/commands/decide.py`, `src/alis/cycle.py` | Règle de décision, cadence de 28 jours |
 | `state/cycle.json` | Date du prochain cycle, historique (local, hors Drive) |
@@ -185,6 +201,7 @@ Cas particuliers :
 | `launcher/ALIS.app` | Lanceur natif : donne aux jobs launchd l'accès Google Drive |
 | `launchd/ovh.aiad.alis-cycle.plist` | Copie de référence de l'agent quotidien |
 | `work/sdd-mode/` | Clone dédié du dépôt `sdd-mode` (jamais ton clone de travail) |
+| `work/timonier/` | Clone dédié du dépôt `timonier` (jamais ton clone de travail) |
 
 ---
 
@@ -194,6 +211,8 @@ Cas particuliers :
 - Publier sur LinkedIn, Discord ou X
 - Modifier la règle de décision ou le seuil
 - Écrire du code dans `lib/` ou `bin/` du package sans passer par Intent → SPEC → Gate
+- Changer le comportement de Timonier (portage OpenCode, nouvelle commande) : le cycle ouvre une issue, il n'implémente pas
+- Publier Timonier sur npm
 
 *Tu fixes la règle. L'outillage l'applique. Tu peux la reprendre à tout moment.*
 
