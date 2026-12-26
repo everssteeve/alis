@@ -16,7 +16,7 @@ Depuis le 11 novembre 2026, le cycle tourne sans toi de bout en bout. Tu as fix�
 | Méthode AIAD (doctrine) | corpus Drive → `published/` | implémente les GO, publie la doctrine |
 | SDD Mode (`aiad-sdd`) | dépôt public `sdd-mode`, npm | synchronise la doctrine livrée, publie une version mineure |
 | Site www.aiad.ovh | `sdd-mode/site-src/` → `site/` généré | aligne la doc de la méthode, de SDD Mode et de Timonier (FR + EN) |
-| Timonier | dépôt privé `timonier` (non publié sur npm) | essai réel contre le nouveau `aiad-sdd`, alignement des textes, issues pour les écarts de code, livraison des commits |
+| Timonier | dépôt public `timonier` (non publié sur npm) | essai réel contre le nouveau `aiad-sdd`, alignement des textes, issues pour les écarts de code, livraison des commits |
 
 ```
 AUTOMATIQUE                                     TOI (facultatif)
@@ -123,7 +123,7 @@ Le passage quotidien d'`alis-cycle` sert de rattrapage : si le Mac était étein
   2. **Accès Google Drive pour « ALIS »** : accordé une fois (boîte de dialogue macOS, ou Réglages Système → Confidentialité et sécurité → Fichiers et dossiers → ALIS). À redonner si `launcher/build.sh` est relancé.
   3. **Session Claude valide** : une connexion `claude auth login` expire. Pour des jobs sans surveillance, préfère `claude setup-token` (jeton longue durée). `alis-cycle` te prévient dans la semaine qui précède si la session expire avant le cycle. Le jeton se range dans `~/.config/alis/claude-token` (mode 600, hors dépôt) : les quatre jobs le lisent s'il commence par `sk-ant-oat`, et l'ignorent sinon.
 - Le secret GitHub **`NPM_TOKEN`** du dépôt `sdd-mode` doit rester valide (publication npm par `release.yml`).
-- **Timonier** : `gh` doit pouvoir lire et pousser le dépôt privé `everssteeve/timonier`. La livraison se règle dans `.env` par `ALIS_TIMONIER_PUBLISH` : `main` (push direct, défaut), `pr` (branche `cycle/<date>` + pull request à fusionner toi-même), `none` (les commits restent dans `work/timonier`). Timonier ne bloque jamais la publication de la méthode : un écart est noté au rapport et en issue.
+- **Timonier** : `gh` doit pouvoir lire et pousser le dépôt public `everssteeve/timonier`. La livraison se règle dans `.env` par `ALIS_TIMONIER_PUBLISH` : `main` (push direct, défaut), `pr` (branche `cycle/<date>` + pull request à fusionner toi-même), `none` (les commits restent dans `work/timonier`). Timonier ne bloque jamais la publication de la méthode : un écart est noté au rapport et en issue.
 
 ---
 

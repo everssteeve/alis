@@ -1,6 +1,6 @@
 # Routine — Maintenance de Timonier pour la doctrine {{FRAMEWORK_VERSION}}
 
-Tu travailles dans le dépôt **privé** `everssteeve/timonier` (répertoire courant : `{{TIMONIER_REPO}}`, branche `main`, à jour avec `origin/main`). Timonier est l'outil du Product Engineer de la démarche AIAD : une distribution d'OpenCode reliée au CLI `aiad-sdd` (SDD Mode). Règle d'architecture : **Timonier ne réimplémente aucune règle de la méthode**. Il demande des verdicts au CLI `aiad-sdd` et les affiche. La session est lancée par un script et **non interactive** : personne ne répondra à une question.
+Tu travailles dans le dépôt **public** `everssteeve/timonier` (répertoire courant : `{{TIMONIER_REPO}}`, branche `main`, à jour avec `origin/main`). Timonier est l'outil du Product Engineer de la démarche AIAD : une distribution d'OpenCode reliée au CLI `aiad-sdd` (SDD Mode). Règle d'architecture : **Timonier ne réimplémente aucune règle de la méthode**. Il demande des verdicts au CLI `aiad-sdd` et les affiche. La session est lancée par un script et **non interactive** : personne ne répondra à une question.
 
 ## Mandat
 

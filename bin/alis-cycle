@@ -10,7 +10,7 @@
 #
 # Actifs maintenus : la doctrine AIAD (corpus Drive → published/), SDD Mode
 # (paquet npm aiad-sdd, dépôt public sdd-mode), le site www.aiad.ovh (généré
-# depuis sdd-mode/site-src) et Timonier (dépôt privé, non publié sur npm).
+# depuis sdd-mode/site-src) et Timonier (dépôt public, non publié sur npm).
 # Les étapes Timonier ne bloquent jamais la publication de la méthode.
 #
 # Chaque étape pose un marqueur `state/runs/<cycle>/<étape>.done` : après un
