@@ -7,13 +7,12 @@ import anthropic
 from rich.console import Console
 
 from ..config import (
-    ANTHROPIC_API_KEY,
     ALIS_MODEL,
+    ANTHROPIC_API_KEY,
+    HYPOTHESES_DEFERRED,
     HYPOTHESES_GO,
     HYPOTHESES_NOGO,
-    HYPOTHESES_DEFERRED,
     RELEASES,
-    TEMPLATES,
 )
 from ..parser import parse_hypothesis
 
@@ -73,7 +72,9 @@ def _build_release_prompt(
 Génère maintenant le contenu."""
 
 
-def _call_claude(client: anthropic.Anthropic, cycle: str, go: list, nogo: list, defer: list, fmt: str) -> str:
+def _call_claude(
+    client: anthropic.Anthropic, cycle: str, go: list, nogo: list, defer: list, fmt: str
+) -> str:
     message = client.messages.create(
         model=ALIS_MODEL,
         max_tokens=2048,
@@ -151,4 +152,6 @@ def run_release(cycle: str | None = None, dry_run: bool = False) -> None:
         console.print(f"[green]✓ {filename}[/green]")
 
     console.print(f"\n[green]✓ Communication générée dans {RELEASES}[/green]")
-    console.print("[bold yellow]⚠ Validation Gardien requise avant toute publication.[/bold yellow]")
+    console.print(
+        "[bold yellow]⚠ Validation Gardien requise avant toute publication.[/bold yellow]"
+    )

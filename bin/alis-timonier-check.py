@@ -31,11 +31,25 @@ def as_json(text: str) -> object | None:
         return None
 
 
+def guard_loaded(doctor: object | None) -> bool | None:
+    """Le garde est-il chargé par l'OpenCode installé ?
+
+    None : non prouvé (doctor illisible, ou Timonier trop ancien pour ce contrôle).
+    """
+    if not isinstance(doctor, dict):
+        return None
+    for control in doctor.get("controles", []):
+        if control.get("nom") == "Garde chargé par OpenCode":
+            return {"ok": True, "ko": False}.get(control.get("etat"))
+    return None
+
+
 def main(argv: list[str]) -> int:
     out, tmp, init_rc, status_rc, test_rc, aiad_v, opencode_v = argv[1:8]
     test_log = read(tmp + ".test.log")
     lines = test_log.splitlines()
     doctor_raw = read(tmp + ".doctor.json")
+    doctor = as_json(doctor_raw)
     result = {
         "aiad_sdd_version": aiad_v or None,
         "opencode_version": opencode_v or None,
@@ -46,7 +60,8 @@ def main(argv: list[str]) -> int:
         },
         "init": {"exit_code": int(init_rc), "output": read(tmp + ".init.log")[-2000:]},
         "status": {"exit_code": int(status_rc), "json": as_json(read(tmp + ".status.json"))},
-        "doctor": as_json(doctor_raw) or doctor_raw[-2000:],
+        "doctor": doctor or doctor_raw[-2000:],
+        "guard_loaded": guard_loaded(doctor),
     }
     with open(out, "w", encoding="utf-8") as f:
         json.dump(result, f, ensure_ascii=False, indent=2)

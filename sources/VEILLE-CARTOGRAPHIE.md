@@ -9,7 +9,7 @@ ancrage_constitutionnel: Article VII — ALIS, Couche 1 (Collecte continue)
 
 # Cartographie de Veille — Sources Externes d'ALIS
 
-*Document opérationnel — alimente la Couche 1 du cycle lunaire ALIS*
+*Document opérationnel — alimente la Couche 1 du cycle ALIS*
 
 ---
 
@@ -31,7 +31,7 @@ Toutes les sources listées ici produisent des signaux qui peuvent être transfo
 |---|---|---|
 | Quotidien | 15 min max | Signaux faibles, détection d'événements |
 | Hebdomadaire | 1 h max | Signaux tactiques, enrichissement hypothèses |
-| Mensuel (pré-pleine lune) | 2-3 h | Signaux structurels, briefing de décision |
+| Tous les 28 jours (avant le cycle) | 2-3 h | Signaux structurels, briefing de décision |
 
 ---
 
@@ -174,7 +174,7 @@ Toutes les sources listées ici produisent des signaux qui peuvent être transfo
 
 - Toute proposition d'ajout ou de retrait passe par une hypothèse ALIS scorée.
 - Les modifications sont tracées dans le changelog ci-dessous.
-- Le Gardien valide chaque modification en session pré-pleine lune.
+- Le Gardien valide chaque modification avant le cycle.
 
 ---
 

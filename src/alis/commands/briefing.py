@@ -1,4 +1,4 @@
-"""Phase 3 — Génération du briefing J-3 avant la pleine lune."""
+"""Phase 3 — Génération du briefing à J-3 du cycle."""
 
 from datetime import date
 from pathlib import Path
@@ -7,16 +7,16 @@ import anthropic
 from rich.console import Console
 
 from ..config import (
-    ANTHROPIC_API_KEY,
     ALIS_MODEL,
+    ANTHROPIC_API_KEY,
     BRIEFINGS,
-    HYPOTHESES_PENDING,
     HYPOTHESES_DEFERRED,
-    SIGNALS_SCORED,
+    HYPOTHESES_PENDING,
     SIGNALS_INBOX,
+    SIGNALS_SCORED,
     TEMPLATES,
 )
-from ..lunar import next_full_moon, briefing_date, cycle_label
+from ..cycle import CycleStateError, load_state
 from ..models import Hypothesis, Signal
 from ..parser import parse_hypothesis, parse_signal
 
@@ -76,7 +76,7 @@ def _build_system_prompt() -> str:
     template_path = TEMPLATES / "briefing.md"
     template = template_path.read_text(encoding="utf-8") if template_path.exists() else ""
 
-    return f"""Tu es l'agent ALIS (AIAD Lunar Intelligence System), responsable de générer les briefings pré-pleine lune pour le Gardien du framework AIAD (Steeve Evers).
+    return f"""Tu es l'agent ALIS (AIAD Lunar Intelligence System), responsable de générer les briefings de pré-cycle pour le Gardien du framework AIAD (Steeve Evers).
 
 ## Rôle
 Tu synthétises les hypothèses d'évolution et les signaux en un briefing structuré, précis et actionnable. Tu ne décides pas — tu prépares la décision humaine.
@@ -106,13 +106,13 @@ def _build_user_prompt(
     pending: list[Hypothesis],
     deferred: list[Hypothesis],
     all_signals: list[Signal],
-    full_moon: date,
+    cycle_date: date,
     gen_date: date,
 ) -> str:
     parts: list[str] = []
 
     parts.append(f"## Date de génération : {gen_date.strftime('%d %B %Y')}")
-    parts.append(f"## Pleine lune cible : {full_moon.strftime('%d %B %Y')} ({cycle_label(full_moon)})")
+    parts.append(f"## Cycle cible : {cycle_date.strftime('%d %B %Y')} ({cycle_date.isoformat()})")
     parts.append("")
 
     # --- Hypothèses pending ---
@@ -183,13 +183,17 @@ def run_briefing(dry_run: bool = False, force: bool = False) -> Path | None:
         return None
 
     today = date.today()
-    full_moon = next_full_moon(today)
-    j3 = briefing_date(full_moon)
-    label = cycle_label(full_moon)
+    try:
+        state = load_state()
+    except CycleStateError as exc:
+        console.print(f"[red]✗ {exc}[/red]")
+        return None
+    cycle_date = state.next_cycle
+    label = cycle_date.isoformat()
     output_path = BRIEFINGS / f"BRIEFING-{label}.md"
 
     console.print(f"[bold]ALIS Briefing[/bold] — cycle [cyan]{label}[/cyan]")
-    console.print(f"Pleine lune : [cyan]{full_moon}[/cyan]  •  J-3 (date idéale) : [cyan]{j3}[/cyan]")
+    console.print(f"Cycle : [cyan]{cycle_date}[/cyan]  •  J-3 (date idéale) : [cyan]{state.briefing_date}[/cyan]")
 
     if output_path.exists() and not force:
         console.print(f"[yellow]Briefing existant : {output_path.name}[/yellow]")
@@ -213,7 +217,7 @@ def run_briefing(dry_run: bool = False, force: bool = False) -> Path | None:
 
     if dry_run:
         console.print("[dim]--dry-run : pas d'appel API, pas d'écriture fichier[/dim]")
-        prompt = _build_user_prompt(pending, deferred, all_signals, full_moon, today)
+        prompt = _build_user_prompt(pending, deferred, all_signals, cycle_date, today)
         console.print("\n[bold]Prompt user (extrait) :[/bold]")
         console.print(prompt[:2000])
         return None
@@ -221,7 +225,7 @@ def run_briefing(dry_run: bool = False, force: bool = False) -> Path | None:
     # Appel Claude avec prompt caching sur le system prompt
     client = anthropic.Anthropic(api_key=ANTHROPIC_API_KEY)
     system_prompt = _build_system_prompt()
-    user_prompt = _build_user_prompt(pending, deferred, all_signals, full_moon, today)
+    user_prompt = _build_user_prompt(pending, deferred, all_signals, cycle_date, today)
 
     console.print("[dim]Appel Claude API...[/dim]")
 

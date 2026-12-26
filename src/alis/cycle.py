@@ -12,6 +12,8 @@ from pathlib import Path
 
 from .config import CYCLE_CADENCE_DAYS, CYCLE_STATE_FILE
 
+BRIEFING_LEAD_DAYS = 3
+
 
 class CycleStateError(Exception):
     """État du cycle absent ou illisible."""
@@ -26,6 +28,11 @@ class CycleState:
 
     def is_due(self, today: date) -> bool:
         return today >= self.next_cycle
+
+    @property
+    def briefing_date(self) -> date:
+        """Date idéale du briefing : `BRIEFING_LEAD_DAYS` jours avant le cycle."""
+        return self.next_cycle - timedelta(days=BRIEFING_LEAD_DAYS)
 
     def days_until(self, today: date) -> int:
         return (self.next_cycle - today).days

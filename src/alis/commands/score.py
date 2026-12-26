@@ -1,22 +1,21 @@
 """Phase 2 — Scoring des signaux inbox et génération des hypothèses."""
 
+import re
 from datetime import date
 from pathlib import Path
-import re
 
 import anthropic
 from rich.console import Console
 
 from ..config import (
-    ANTHROPIC_API_KEY,
     ALIS_MODEL,
+    ANTHROPIC_API_KEY,
+    HYPOTHESES_PENDING,
     SCORE_THRESHOLD,
     SIGNALS_INBOX,
     SIGNALS_SCORED,
-    HYPOTHESES_PENDING,
-    TEMPLATES,
 )
-from ..models import Signal, SignalScore
+from ..models import Signal
 from ..parser import parse_signal
 
 console = Console()
@@ -130,13 +129,7 @@ def _next_hyp_id() -> str:
 
 
 def _write_hypothesis(hyp_id: str, signal: Signal, score_total: int, hyp_data: dict) -> Path:
-    """Génère le fichier hypothèse depuis le template."""
-    template_path = TEMPLATES / "hypothese.md"
-    if template_path.exists():
-        template = template_path.read_text(encoding="utf-8")
-    else:
-        template = ""
-
+    """Génère le fichier hypothèse."""
     content = f"""# Hypothèse d'Évolution ALIS
 
 ## Identifiant

@@ -1,10 +1,10 @@
 """Parsers pour les fichiers markdown ALIS (signaux, hypothèses)."""
 
 import re
-from pathlib import Path
 from datetime import date
+from pathlib import Path
 
-from .models import Signal, SignalScore, Hypothesis, Decision
+from .models import Decision, Hypothesis, Signal, SignalScore
 
 
 def _extract_field(content: str, field: str) -> str:

@@ -1,24 +1,24 @@
 from dataclasses import dataclass, field
-from pathlib import Path
 from datetime import date
-from enum import Enum
+from enum import StrEnum
+from pathlib import Path
 
 
-class Decision(str, Enum):
+class Decision(StrEnum):
     GO = "GO"
     NOGO = "NO GO"
     DEFER = "DEFER"
     PENDING = "PENDING"
 
 
-class Component(str, Enum):
+class Component(StrEnum):
     FRAMEWORK = "framework"
     SDD_MODE = "sdd-mode"
     ALIS = "alis"
     CONSTITUTION = "constitution"
 
 
-class SignalCategory(str, Enum):
+class SignalCategory(StrEnum):
     FRAMEWORK = "framework"
     SDD_MODE = "sdd-mode"
     GOUVERNANCE = "gouvernance"

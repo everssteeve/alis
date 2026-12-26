@@ -5,18 +5,17 @@ Sources surveillées :
 - Pages GitHub releases/tags des outils SDD clés
 """
 
+import re
 from datetime import date
 from pathlib import Path
-import re
 
-import httpx
+import anthropic
 import feedparser
+import httpx
 from bs4 import BeautifulSoup
 from rich.console import Console
-import anthropic
 
-from ..config import ANTHROPIC_API_KEY, ALIS_MODEL, SIGNALS_INBOX, WATCHLIST
-from ..models import Signal, SignalScore
+from ..config import ALIS_MODEL, ANTHROPIC_API_KEY, SIGNALS_INBOX, WATCHLIST
 
 console = Console()
 
@@ -528,7 +527,7 @@ def run_collect(dry_run: bool = False, sources_override: list[str] | None = None
                 continue
 
             sig_id = _next_signal_id()
-            path = _write_signal(sig_id, source, item["title"], item["url"], analysis)
+            _write_signal(sig_id, source, item["title"], item["url"], analysis)
             total_signals += 1
             console.print(
                 f"  [green]+[/green] {sig_id} : {analysis['summary'][:80]}"

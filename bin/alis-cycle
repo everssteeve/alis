@@ -347,7 +347,7 @@ clean_emit_side_effects() {
 
 timonier_smoke() { # timonier_smoke <aiad-sdd.js> <fichier json> → 0 si tests, init et statut passent
   # Essai réel : tests du dépôt et `timonier init|status|doctor` dans un projet
-  # neuf, contre le CLI aiad-sdd donné. Le doctor est informatif (OpenCode).
+  # neuf, contre le CLI aiad-sdd donné. Le doctor est informatif ; `guard_loaded` en est extrait.
   local aiad_bin="$1" out="$2" tmp init_rc status_rc test_rc
   tmp="$(mktemp -d "${TMPDIR:-/tmp}/alis-timonier.XXXXXX")" || return 1
   (cd "$tmp" && git init -q .) || return 1
@@ -384,6 +384,9 @@ step_timonier_check() {
     log "  timonier : tests et essai réel verts contre le aiad-sdd du cycle"
   else
     log "  ⚠ timonier : écart de compatibilité (voir $RUN/timonier-check.json), transmis à l'agent"
+  fi
+  if [ "$(json_get "$RUN/timonier-check.json" 'd.get("guard_loaded")' 2>/dev/null)" = "False" ]; then
+    log "  ⚠ timonier : OpenCode installé ne charge pas le garde (écritures sans Gate non refusées)"
   fi
   return 0
 }

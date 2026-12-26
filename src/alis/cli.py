@@ -13,7 +13,7 @@ console = Console()
 def main() -> None:
     """ALIS — AIAD Lunar Intelligence System.
 
-    Automatisation du cycle lunaire d'évolution du framework AIAD.
+    Automatisation du cycle d'évolution du framework AIAD (cadence fixe de 28 jours).
     """
     pass
 
@@ -24,7 +24,7 @@ def main() -> None:
 @click.option("--dry-run", is_flag=True, help="Simule sans appel API ni écriture fichier")
 @click.option("--force", is_flag=True, help="Regénère même si le briefing existe déjà")
 def briefing(dry_run: bool, force: bool) -> None:
-    """Génère le briefing J-3 pour la prochaine pleine lune.
+    """Génère le briefing du prochain cycle (idéalement à J-3).
 
     Lit les hypothèses pending/ et deferred/, appelle Claude,
     écrit briefings/BRIEFING-YYYY-MM-DD.md.
@@ -86,7 +86,9 @@ def cycle_init(next_cycle: str, last_cycle: str | None) -> None:
     if last_cycle:
         state.last_cycle = date.fromisoformat(last_cycle)
     save_state(state)
-    console.print(f"Prochain cycle : [cyan]{state.next_cycle}[/cyan] (cadence {state.cadence_days} jours)")
+    console.print(
+        f"Prochain cycle : [cyan]{state.next_cycle}[/cyan] (cadence {state.cadence_days} jours)"
+    )
 
 
 @main.command("cycle-status")
@@ -177,22 +179,32 @@ def release(cycle: str | None, dry_run: bool) -> None:
 @main.command()
 def status() -> None:
     """Affiche l'état courant du cycle ALIS."""
-    from .config import (
-        ALIS_PATH, SIGNALS_INBOX, SIGNALS_SCORED, HYPOTHESES_PENDING,
-        HYPOTHESES_DEFERRED, BRIEFINGS,
-    )
-    from .lunar import next_full_moon, briefing_date
     from datetime import date
 
-    full_moon = next_full_moon()
-    j3 = briefing_date(full_moon)
-    today = date.today()
-    days_to_fm = (full_moon - today).days
-    days_to_briefing = (j3 - today).days
+    from .config import (
+        BRIEFINGS,
+        HYPOTHESES_DEFERRED,
+        HYPOTHESES_PENDING,
+        SIGNALS_INBOX,
+        SIGNALS_SCORED,
+    )
+    from .cycle import CycleStateError, load_state
 
-    console.print(f"\n[bold]ALIS Status[/bold]")
-    console.print(f"Prochaine pleine lune : [cyan]{full_moon}[/cyan] (dans {days_to_fm} jours)")
-    console.print(f"Date idéale briefing  : [cyan]{j3}[/cyan] ({'+' if days_to_briefing >= 0 else ''}{days_to_briefing} jours)")
+    try:
+        state = load_state()
+    except CycleStateError as exc:
+        raise click.ClickException(str(exc)) from exc
+    today = date.today()
+    days_to_cycle = state.days_until(today)
+    days_to_briefing = (state.briefing_date - today).days
+
+    console.print("\n[bold]ALIS Status[/bold]")
+    console.print(
+        f"Prochain cycle       : [cyan]{state.next_cycle}[/cyan] ({days_to_cycle:+d} jours)"
+    )
+    console.print(
+        f"Date idéale briefing : [cyan]{state.briefing_date}[/cyan] ({days_to_briefing:+d} jours)"
+    )
     console.print()
 
     def count_files(path, pattern="*.md"):
@@ -217,13 +229,19 @@ def status() -> None:
     scored_count = count_files(SIGNALS_SCORED, 'SIG-*.md')
     pending_count = count_files(HYPOTHESES_PENDING, 'HYP-*.md')
 
+    action = "[bold yellow]→ Action recommandée :[/bold yellow]"
     if inbox_count > 0:
-        console.print(f"[bold yellow]→ Action recommandée :[/bold yellow] alis score ({inbox_count} signaux à traiter)")
+        console.print(f"{action} alis score ({inbox_count} signaux à traiter)")
     elif scored_count > 0 and pending_count == 0:
-        console.print("[bold yellow]→ Action recommandée :[/bold yellow] alis score (re-run pour générer hypothèses)")
+        console.print(f"{action} alis score (re-run pour générer hypothèses)")
+    elif pending_count > 0 and days_to_briefing <= 0:
+        console.print(f"{action} alis briefing ({pending_count} hypothèses prêtes)")
     elif pending_count > 0:
-        console.print(f"[bold yellow]→ Action recommandée :[/bold yellow] alis briefing ({pending_count} hypothèses prêtes)")
-    elif days_to_fm <= 7:
-        console.print("[bold yellow]→ Action recommandée :[/bold yellow] alis collect (pleine lune dans 7 jours)")
+        console.print(
+            f"[dim]{pending_count} hypothèses prêtes ; briefing à partir du "
+            f"{state.briefing_date}.[/dim]"
+        )
+    elif days_to_cycle <= 7:
+        console.print(f"{action} alis collect (cycle dans 7 jours ou moins)")
     else:
         console.print("[dim]Aucune action urgente.[/dim]")
